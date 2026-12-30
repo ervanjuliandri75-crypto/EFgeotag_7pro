@@ -1,0 +1,634 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>EFgeotag Pro 7 - Geotagging & Identifikasi Tanaman</title>
+  <link rel="manifest" href="manifest.json" />
+  <meta name="theme-color" content="#0f172a" />
+
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/piexifjs/1.0.6/piexif.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+
+  <style>
+    :root {
+      --bg: #0f172a;
+      --card: #1e293b;
+      --border: #334155;
+      --primary: #0ea5e9;
+      --success: #10b981;
+      --danger: #ef4444;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: system-ui, -apple-system, sans-serif; }
+    body { background: var(--bg); color: var(--text); padding-bottom: 80px; }
+
+    #license-lock-screen {
+      position: fixed;
+      inset: 0;
+      background: radial-gradient(circle at top, #1e293b 0%, #090d16 100%);
+      z-index: 999999;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      padding: 20px;
+    }
+    .license-card {
+      background: #1e293b;
+      border: 1px solid #38bdf8;
+      border-radius: 18px;
+      padding: 28px 22px;
+      max-width: 390px;
+      width: 100%;
+      text-align: center;
+      box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.75);
+    }
+    .license-card h2 { color: #38bdf8; font-size: 22px; margin-bottom: 8px; }
+    .license-card p { color: #cbd5e1; font-size: 13.5px; line-height: 1.5; margin-bottom: 18px; }
+    .license-input {
+      width: 100%;
+      padding: 13px;
+      border-radius: 10px;
+      border: 1px solid #475569;
+      background: #0f172a;
+      color: #fff;
+      font-size: 17px;
+      font-weight: bold;
+      text-align: center;
+      letter-spacing: 2px;
+      text-transform: uppercase;
+      margin-bottom: 12px;
+    }
+    .license-input:focus { outline: none; border-color: #38bdf8; }
+    .license-btn {
+      width: 100%;
+      padding: 13px;
+      border: none;
+      border-radius: 10px;
+      background: linear-gradient(90deg, #0284c7, #0ea5e9);
+      color: #fff;
+      font-size: 15px;
+      font-weight: bold;
+      cursor: pointer;
+    }
+    #license-error { color: #f87171; font-size: 13px; margin-top: 10px; display: none; font-weight: 500; }
+    .license-footer { margin-top: 18px; font-size: 12px; color: #94a3b8; border-top: 1px solid #334155; padding-top: 14px; }
+
+    header {
+      background: #090d16;
+      padding: 12px 16px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      border-bottom: 1px solid var(--border);
+      position: sticky;
+      top: 0;
+      z-index: 100;
+    }
+    header h1 { font-size: 17px; display: flex; align-items: center; gap: 6px; }
+    .badge-pro {
+      background: rgba(16, 185, 129, 0.15);
+      color: #34d399;
+      border: 1px solid #059669;
+      font-size: 11px;
+      padding: 3px 8px;
+      border-radius: 99px;
+      cursor: pointer;
+    }
+
+    .container { max-width: 640px; margin: 0 auto; padding: 12px; }
+
+    .camera-wrapper {
+      position: relative;
+      width: 100%;
+      aspect-ratio: 3/4;
+      background: #000;
+      border-radius: 14px;
+      overflow: hidden;
+      border: 1px solid var(--border);
+      cursor: pointer;
+    }
+    video { width: 100%; height: 100%; object-fit: cover; }
+
+    .cam-overlay-top {
+      position: absolute; top: 10px; left: 10px; right: 10px;
+      display: flex; justify-content: space-between; pointer-events: none;
+    }
+    .pill {
+      background: rgba(15, 23, 42, 0.75);
+      backdrop-filter: blur(4px);
+      padding: 4px 9px;
+      border-radius: 8px;
+      font-size: 11.5px;
+      border: 1px solid rgba(255,255,255,0.12);
+    }
+    .cam-overlay-bottom {
+      position: absolute; bottom: 0; left: 0; right: 0;
+      background: linear-gradient(transparent, rgba(0,0,0,0.88) 35%);
+      padding: 24px 12px 12px;
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-end;
+      gap: 8px;
+      pointer-events: none;
+    }
+    .geo-text { font-size: 11.5px; line-height: 1.45; text-shadow: 0 1px 2px #000; }
+    #mini-map {
+      width: 92px; height: 92px;
+      border-radius: 8px;
+      border: 2px solid #fff;
+      flex-shrink: 0;
+      pointer-events: auto;
+    }
+
+    .shutter-bar {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      margin: 14px 0;
+    }
+    .shutter-btn {
+      width: 68px; height: 68px;
+      border-radius: 50%;
+      background: #fff;
+      border: 5px solid #38bdf8;
+      box-shadow: 0 0 0 4px rgba(56, 189, 248, 0.25);
+      cursor: pointer;
+      transition: transform 0.1s;
+    }
+    .shutter-btn:active { transform: scale(0.9); }
+    .shutter-hint { font-size: 12px; color: var(--muted); margin-top: 6px; }
+    #toast-saved {
+      position: fixed; top: 64px; left: 50%; transform: translateX(-50%);
+      background: var(--success); color: #fff;
+      padding: 6px 14px; border-radius: 99px; font-size: 13px; font-weight: bold;
+      display: none; z-index: 500; box-shadow: 0 4px 12px rgba(0,0,0,0.4);
+    }
+
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 14px;
+      margin-bottom: 12px;
+    }
+    .card-header {
+      display: flex; justify-content: space-between; align-items: center;
+      margin-bottom: 12px; font-weight: bold; font-size: 14px;
+    }
+    label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 4px; margin-top: 10px; }
+    input[type="text"], select {
+      width: 100%; padding: 10px; border-radius: 8px;
+      border: 1px solid var(--border); background: #0f172a; color: #fff; font-size: 14px;
+    }
+    .row-inline { display: flex; gap: 8px; align-items: center; }
+    .btn {
+      padding: 9px 13px; border-radius: 8px; border: none;
+      font-size: 13px; font-weight: 600; cursor: pointer;
+      background: var(--primary); color: #fff;
+    }
+    .btn-secondary { background: #334155; color: #fff; }
+    .btn-danger { background: var(--danger); color: #fff; }
+    .btn-success { background: var(--success); color: #fff; width: 100%; padding: 12px; font-size: 14px; }
+
+    .checkbox-row {
+      display: flex; gap: 16px; margin-top: 12px; font-size: 13px; align-items: center; flex-wrap: wrap;
+    }
+    .checkbox-row label { margin: 0; display: flex; align-items: center; gap: 6px; color: #e2e8f0; cursor: pointer; }
+
+    #pdf-canvas { width: 100%; border-radius: 8px; margin-top: 10px; background: #0f172a; display: none; }
+    .pdf-controls { display: none; justify-content: space-between; align-items: center; margin-top: 8px; font-size: 13px; }
+
+    .gallery-grid {
+      display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin: 12px 0;
+    }
+    .gallery-grid img { width: 100%; aspect-ratio: 3/4; object-fit: cover; border-radius: 6px; border: 1px solid var(--border); }
+
+    .bottom-nav {
+      position: fixed; bottom: 0; left: 0; right: 0;
+      background: #090d16; border-top: 1px solid var(--border);
+      display: flex; justify-content: space-around; padding: 10px; z-index: 100;
+    }
+    .bottom-nav button { background: none; border: none; color: #cbd5e1; font-size: 13px; font-weight: 600; cursor: pointer; }
+  </style>
+</head>
+<body>
+
+  <div id="license-lock-screen">
+    <div class="license-card">
+      <h2>🔒 Aktivasi Lisensi</h2>
+      <p>Aplikasi <strong>EFgeotag Pro 7</strong> dilindungi hak cipta resmi.<br>Masukkan kode lisensi Anda untuk membuka kamera survei.</p>
+      <input type="text" id="license-key-input" class="license-input" placeholder="EF7-XXXX-XXXX" maxlength="13" />
+      <button type="button" class="license-btn" onclick="_verifyLicense()">Aktifkan Aplikasi</button>
+      <div id="license-error">❌ Kode lisensi tidak valid! Periksa kembali kode Anda.</div>
+      <div class="license-footer">
+        Belum punya kode lisensi?<br>Dapatkan lisensi resmi di <strong>lynk.id/katalogervan</strong>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast-saved">✅ Foto Tersimpan Otomatis!</div>
+
+  <header>
+    <h1>📷 EFgeotag Pro 7</h1>
+    <span class="badge-pro" id="license-badge" onclick="cekInfoLisensi()">✔ Lisensi Aktif</span>
+  </header>
+
+  <div class="container">
+    <div class="camera-wrapper" onclick="ambilFoto()">
+      <video id="video" autoplay playsinline muted></video>
+      <div class="cam-overlay-top">
+        <div class="pill">🛰 Akurasi: <strong id="gps-acc">-- m</strong></div>
+        <div class="pill">📐 <strong id="res-label">640x840</strong> | <strong id="compass-deg">0° U</strong></div>
+      </div>
+      <div class="cam-overlay-bottom">
+        <div class="geo-text">
+          <div>📅 <span id="live-time">--/--/---- --:--:--</span></div>
+          <div>🌐 <strong id="live-latlon">Lat: --, Lon: --</strong></div>
+          <div>🗺 <strong id="live-utm">UTM: --</strong></div>
+          <div>🌱 Tanaman: <strong id="live-plant">-</strong></div>
+          <div>👤 Surveyor: <span id="live-surveyor">-</span></div>
+          <div>📍 <span id="live-address">Mencari alamat...</span></div>
+        </div>
+        <div id="mini-map" onclick="event.stopPropagation()"></div>
+      </div>
+    </div>
+
+    <div class="shutter-bar">
+      <button type="button" class="shutter-btn" onclick="ambilFoto()" title="Potret"></button>
+      <div class="shutter-hint">👆 Ketuk layar kamera atau tekan tombol bulat untuk memotret</div>
+    </div>
+
+    <div class="card">
+      <div class="card-header">
+        <span>📋 Data Survei & Identifikasi Tanaman</span>
+        <button type="button" class="btn btn-secondary" onclick="gantiKamera()">🔄 Balik Kamera</button>
+      </div>
+
+      <label>👤 Nama Surveyor</label>
+      <input type="text" id="input-surveyor" placeholder="Masukkan nama surveyor..." oninput="document.getElementById('live-surveyor').textContent = this.value || '-'" />
+
+      <label>📐 Resolusi Foto (Pixel)</label>
+      <select id="select-res" onchange="document.getElementById('res-label').textContent = this.value">
+        <option value="640x840">640 x 840 (Standar Survei)</option>
+        <option value="480x640">480 x 640 (Ringan)</option>
+        <option value="720x960">720 x 960 (HD)</option>
+        <option value="1080x1440">1080 x 1440 (Full HD)</option>
+        <option value="1200x1600">1200 x 1600 (Tinggi)</option>
+      </select>
+
+      <label>🗺 Gaya Peta Mini</label>
+      <select id="select-map-style" onchange="ubahGayaPeta()">
+        <option value="osm">Peta Jalan (OSM)</option>
+        <option value="sat">Satelit (Esri Imagery)</option>
+        <option value="topo">Topografi</option>
+      </select>
+
+      <label>📍 Kode Titik / Patok</label>
+      <input type="text" id="input-patok" placeholder="Contoh: PTK-01 / Blok A" />
+
+      <label>🌿 Jenis Tanaman yang Ditanam (Manual / Identifikasi AI)</label>
+      <div class="row-inline">
+        <input type="text" id="input-tanaman" placeholder="Nama jenis tanaman..." oninput="document.getElementById('live-plant').textContent = this.value || '-'" />
+        <button type="button" class="btn" onclick="cekTanamanAI()">🔍 Cek Tanaman</button>
+      </div>
+
+      <div class="checkbox-row">
+        <label><input type="checkbox" id="chk-wave" checked /> ✋ Deteksi Lambaian Tangan</label>
+        <label><input type="checkbox" id="chk-sound" checked /> 🔊 Suara Klik Kamera</label>
+      </div>
+    </div>
+
+    <div class="card" id="section-pdf">
+      <div class="card-header"><span>📄 Peta PDF Lokasi Penanaman (ArcGIS / QGIS)</span></div>
+      <p style="font-size:12.5px; color:var(--muted); margin-bottom:10px;">
+        Unggah file peta kerja (.pdf) hasil ekspor ArcMap atau QGIS sebagai panduan blok/petak penanaman di lapangan.
+      </p>
+      <input type="file" id="pdf-upload" accept="application/pdf" onchange="muatPDF(event)" />
+      <canvas id="pdf-canvas"></canvas>
+      <div class="pdf-controls" id="pdf-controls">
+        <button type="button" class="btn btn-secondary" onclick="gantiHalamanPDF(-1)">◀ Prev</button>
+        <span id="pdf-page-info">Halaman 1 / 1</span>
+        <button type="button" class="btn btn-secondary" onclick="gantiHalamanPDF(1)">Next ▶</button>
+      </div>
+    </div>
+
+    <div class="card" id="section-zip">
+      <div class="card-header">
+        <span>📦 Hasil Foto & Arsip ZIP (<span id="photo-count">0</span> Foto)</span>
+        <button type="button" class="btn btn-danger" onclick="hapusSemuaFoto()">🗑 Hapus Semua</button>
+      </div>
+      <p style="font-size:12.5px; color:var(--muted);">
+        Semua foto berformat <strong>.JPG</strong> dengan metadata GPS EXIF tersimpan otomatis di memori perangkat, siap dikemas ke dalam satu file <strong>.ZIP (WinRAR)</strong> beserta log CSV.
+      </p>
+      <div class="gallery-grid" id="gallery-grid"></div>
+      <button type="button" class="btn btn-success" onclick="downloadZIP()">📥 Download Semua Foto dalam 1 File ZIP / WinRAR</button>
+    </div>
+  </div>
+
+  <canvas id="capture-canvas" style="display:none;"></canvas>
+
+  <div class="bottom-nav">
+    <button type="button" onclick="document.getElementById('section-pdf').scrollIntoView({behavior:'smooth'})">📄 Peta PDF</button>
+    <button type="button" onclick="document.getElementById('section-zip').scrollIntoView({behavior:'smooth'})">📦 ZIP (<span id="nav-count">0</span>)</button>
+  </div>
+
+  <script>
+    (function(){
+      const _k = 'efgeotag_pro7_licensed';
+      const _s = 7591;
+      function _chk(c) {
+        if (!c) return false;
+        const clean = c.trim().toUpperCase();
+        const m = clean.match(/^EF7-([A-Z0-9]{4})-([A-Z0-9]{4})$/);
+        if (!m) return false;
+        let h = _s;
+        for (let i = 0; i < m[1].length; i++) {
+          h = ((h << 5) - h) + m[1].charCodeAt(i);
+          h |= 0;
+        }
+        const exp = Math.abs(h).toString(36).toUpperCase().padStart(4, '0').slice(0, 4);
+        return m[2] === exp;
+      }
+      window._verifyLicense = function() {
+        const val = document.getElementById('license-key-input').value;
+        const err = document.getElementById('license-error');
+        if (_chk(val)) {
+          localStorage.setItem(_k, val.trim().toUpperCase());
+          document.getElementById('license-lock-screen').style.display = 'none';
+          err.style.display = 'none';
+        } else {
+          err.style.display = 'block';
+        }
+      };
+      window.cekInfoLisensi = function() {
+        const saved = localStorage.getItem(_k) || '-';
+        if (confirm('Status: LISENSI RESMI AKTIF\nKode Lisensi: ' + saved + '\n\nKlik OK untuk tetap menggunakan, atau Cancel untuk keluar/ganti kode lisensi.')) return;
+        localStorage.removeItem(_k);
+        location.reload();
+      };
+      const existing = localStorage.getItem(_k);
+      if (existing && _chk(existing)) {
+        document.getElementById('license-lock-screen').style.display = 'none';
+      }
+    })();
+
+    let currentStream = null;
+    let useFrontCamera = false;
+    let currentCoords = { lat: 0, lon: 0, acc: 0 };
+    let currentAddress = 'Mencari alamat...';
+    let currentUTM = '--';
+    let headingDeg = 0;
+    let photosList = [];
+    let map, marker, tileLayer;
+
+    async function startCamera() {
+      if (currentStream) currentStream.getTracks().forEach(t => t.stop());
+      try {
+        currentStream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: useFrontCamera ? 'user' : 'environment', width: { ideal: 1280 }, height: { ideal: 1600 } },
+          audio: false
+        });
+        document.getElementById('video').srcObject = currentStream;
+      } catch (e) {
+        alert('Izin kamera diperlukan untuk menggunakan EFgeotag Pro 7.');
+      }
+    }
+    function gantiKamera() { useFrontCamera = !useFrontCamera; startCamera(); }
+
+    function latLonToUTM(lat, lon) {
+      const zone = Math.floor((lon + 180) / 6) + 1;
+      const hemi = lat >= 0 ? 'N' : 'S';
+      const a = 6378137, f = 1 / 298.257223563;
+      const k0 = 0.9996, e2 = f * (2 - f), ep2 = e2 / (1 - e2);
+      const latRad = lat * Math.PI / 180;
+      const lonRad = lon * Math.PI / 180;
+      const lonOrigin = (zone - 1) * 6 - 180 + 3;
+      const lonOriginRad = lonOrigin * Math.PI / 180;
+      const N = a / Math.sqrt(1 - e2 * Math.sin(latRad) ** 2);
+      const T = Math.tan(latRad) ** 2;
+      const C = ep2 * Math.cos(latRad) ** 2;
+      const A = Math.cos(latRad) * (lonRad - lonOriginRad);
+      const M = a * ((1 - e2/4 - 3*e2**2/64 - 5*e2**3/256)*latRad
+        - (3*e2/8 + 3*e2**2/32 + 45*e2**3/1024)*Math.sin(2*latRad)
+        + (15*e2**2/256 + 45*e2**3/1024)*Math.sin(4*latRad)
+        - (35*e2**3/3072)*Math.sin(6*latRad));
+      const easting = (k0 * N * (A + (1 - T + C)*A**3/6 + (5 - 18*T + T**2 + 72*C - 58*ep2)*A**5/120) + 500000).toFixed(1);
+      let northing = k0 * (M + N * Math.tan(latRad) * (A**2/2 + (5 - T + 9*C + 4*C**2)*A**4/24 + (61 - 58*T + T**2 + 600*C - 330*ep2)*A**6/720));
+      if (lat < 0) northing += 10000000;
+      return `${zone}${hemi} ${easting}mE ${northing.toFixed(1)}mN`;
+    }
+
+    function initGPS() {
+      map = L.map('mini-map', { zoomControl: false, attributionControl: false }).setView([-6.9, 107.6], 15);
+      ubahGayaPeta();
+      marker = L.marker([-6.9, 107.6]).addTo(map);
+
+      if ('geolocation' in navigator) {
+        navigator.geolocation.watchPosition(async pos => {
+          const { latitude, longitude, accuracy } = pos.coords;
+          currentCoords = { lat: latitude, lon: longitude, acc: Math.round(accuracy) };
+          currentUTM = latLonToUTM(latitude, longitude);
+          document.getElementById('gps-acc').textContent = currentCoords.acc + ' m';
+          document.getElementById('live-latlon').textContent = `Lat: ${latitude.toFixed(6)}, Lon: ${longitude.toFixed(6)}`;
+          document.getElementById('live-utm').textContent = `UTM: ${currentUTM}`;
+          map.setView([latitude, longitude], 16);
+          marker.setLatLng([latitude, longitude]);
+
+          try {
+            const res = await fetch(`https://nominatim.openstreetmap.org/reverse?format=json&lat=${latitude}&lon=${longitude}`);
+            const data = await res.json();
+            if (data && data.display_name) {
+              currentAddress = data.display_name.split(',').slice(0, 3).join(',');
+              document.getElementById('live-address').textContent = currentAddress;
+            }
+          } catch (_) {}
+        }, err => console.warn(err), { enableHighAccuracy: true });
+      }
+    }
+
+    function ubahGayaPeta() {
+      if (tileLayer) map.removeLayer(tileLayer);
+      const style = document.getElementById('select-map-style').value;
+      const urls = {
+        osm: 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',
+        sat: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
+        topo: 'https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png'
+      };
+      tileLayer = L.tileLayer(urls[style]).addTo(map);
+    }
+
+    setInterval(() => {
+      const now = new Date();
+      document.getElementById('live-time').textContent = now.toLocaleString('id-ID');
+    }, 1000);
+
+    window.addEventListener('deviceorientation', e => {
+      if (e.alpha !== null) {
+        headingDeg = Math.round(360 - e.alpha);
+        document.getElementById('compass-deg').textContent = headingDeg + '° U';
+      }
+    });
+
+    function playShutterSound() {
+      if (!document.getElementById('chk-sound').checked) return;
+      const ctx = new (window.AudioContext || window.webkitAudioContext)();
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(800, ctx.currentTime);
+      osc.frequency.exponentialRampToValueAtTime(120, ctx.currentTime + 0.08);
+      gain.gain.setValueAtTime(0.3, ctx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.01, ctx.currentTime + 0.08);
+      osc.connect(gain); gain.connect(ctx.destination);
+      osc.start(); osc.stop(ctx.currentTime + 0.09);
+    }
+
+    function ambilFoto() {
+      playShutterSound();
+      const [w, h] = document.getElementById('select-res').value.split('x').map(Number);
+      const canvas = document.getElementById('capture-canvas');
+      canvas.width = w; canvas.height = h;
+      const ctx = canvas.getContext('2d');
+      const video = document.getElementById('video');
+
+      const vw = video.videoWidth || 640, vh = video.videoHeight || 840;
+      const targetRatio = w / h, videoRatio = vw / vh;
+      let sx = 0, sy = 0, sw = vw, sh = vh;
+      if (videoRatio > targetRatio) { sw = vh * targetRatio; sx = (vw - sw) / 2; }
+      else { sh = vw / targetRatio; sy = (vh - sh) / 2; }
+      ctx.drawImage(video, sx, sy, sw, sh, 0, 0, w, h);
+
+      const boxH = Math.round(h * 0.22);
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.65)';
+      ctx.fillRect(0, h - boxH, w, boxH);
+
+      ctx.fillStyle = '#ffffff';
+      const fs = Math.max(12, Math.round(w * 0.023));
+      ctx.font = `bold ${fs}px sans-serif`;
+      const pad = Math.round(w * 0.025);
+      let y = h - boxH + fs + 6;
+
+      const surveyor = document.getElementById('input-surveyor').value || '-';
+      const patok = document.getElementById('input-patok').value || '-';
+      const tanaman = document.getElementById('input-tanaman').value || '-';
+      const waktu = new Date().toLocaleString('id-ID');
+
+      const lines = [
+        `EFgeotag Pro 7 | ${waktu} | Akurasi: ${currentCoords.acc}m`,
+        `Lat: ${currentCoords.lat.toFixed(6)}, Lon: ${currentCoords.lon.toFixed(6)}`,
+        `UTM: ${currentUTM}`,
+        `Patok: ${patok} | Tanaman: ${tanaman}`,
+        `Surveyor: ${surveyor} | Lokasi: ${currentAddress}`
+      ];
+      lines.forEach(line => { ctx.fillText(line, pad, y); y += fs + 5; });
+
+      let dataUrl = canvas.toDataURL('image/jpeg', 0.92);
+
+      try {
+        if (typeof piexif !== 'undefined' && currentCoords.lat !== 0) {
+          const zeroth = {}, exif = {}, gps = {};
+          gps[piexif.GPSIFD.GPSLatitudeRef] = currentCoords.lat >= 0 ? 'N' : 'S';
+          gps[piexif.GPSIFD.GPSLatitude] = piexif.GPSHelper.degToDmsRational(Math.abs(currentCoords.lat));
+          gps[piexif.GPSIFD.GPSLongitudeRef] = currentCoords.lon >= 0 ? 'E' : 'W';
+          gps[piexif.GPSIFD.GPSLongitude] = piexif.GPSHelper.degToDmsRational(Math.abs(currentCoords.lon));
+          const exifBytes = piexif.dump({ '0th': zeroth, 'Exif': exif, 'GPS': gps });
+          dataUrl = piexif.insert(exifBytes, dataUrl);
+        }
+      } catch (_) {}
+
+      const fileName = `EF7_${patok.replace(/\s+/g,'_')}_${Date.now()}.jpg`;
+      photosList.push({ fileName, dataUrl, waktu, lat: currentCoords.lat, lon: currentCoords.lon, utm: currentUTM, patok, tanaman, surveyor, alamat: currentAddress });
+
+      const a = document.createElement('a');
+      a.href = dataUrl; a.download = fileName; a.click();
+
+      updateGallery();
+      const toast = document.getElementById('toast-saved');
+      toast.style.display = 'block';
+      setTimeout(() => toast.style.display = 'none', 1800);
+    }
+
+    function updateGallery() {
+      document.getElementById('photo-count').textContent = photosList.length;
+      document.getElementById('nav-count').textContent = photosList.length;
+      const grid = document.getElementById('gallery-grid');
+      grid.innerHTML = photosList.map(p => `<img src="${p.dataUrl}" title="${p.fileName}" />`).join('');
+    }
+
+    function hapusSemuaFoto() {
+      if (!photosList.length) return;
+      if (confirm('Hapus semua foto dari daftar sesi ini?')) {
+        photosList = [];
+        updateGallery();
+      }
+    }
+
+    async function downloadZIP() {
+      if (!photosList.length) return alert('Belum ada foto yang diambil!');
+      const zip = new JSZip();
+      let csv = 'Nama_File,Waktu,Latitude,Longitude,UTM,Patok,Tanaman,Surveyor,Alamat\n';
+      photosList.forEach(p => {
+        const base64Data = p.dataUrl.split(',')[1];
+        zip.file(p.fileName, base64Data, { base64: true });
+        csv += `"${p.fileName}","${p.waktu}",${p.lat},${p.lon},"${p.utm}","${p.patok}","${p.tanaman}","${p.surveyor}","${p.alamat}"\n`;
+      });
+      zip.file('Data_Survei_EFgeotagPro7.csv', csv);
+      const blob = await zip.generateAsync({ type: 'blob' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `Hasil_Survei_EFgeotagPro7_${new Date().toISOString().slice(0,10)}.zip`;
+      a.click();
+    }
+
+    function cekTanamanAI() {
+      const nama = prompt('Ketik nama jenis tanaman hasil pengamatan atau hasil identifikasi:', document.getElementById('input-tanaman').value);
+      if (nama !== null) {
+        document.getElementById('input-tanaman').value = nama;
+        document.getElementById('live-plant').textContent = nama || '-';
+      }
+    }
+
+    let pdfDoc = null, pdfPageNum = 1;
+    function muatPDF(e) {
+      const file = e.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = function() {
+        pdfjsLib.getDocument(new Uint8Array(this.result)).promise.then(pdf => {
+          pdfDoc = pdf; pdfPageNum = 1;
+          document.getElementById('pdf-canvas').style.display = 'block';
+          document.getElementById('pdf-controls').style.display = 'flex';
+          renderPDFPage(pdfPageNum);
+        });
+      };
+      reader.readAsArrayBuffer(file);
+    }
+    function renderPDFPage(num) {
+      pdfDoc.getPage(num).then(page => {
+        const canvas = document.getElementById('pdf-canvas');
+        const viewport = page.getViewport({ scale: 1.5 });
+        canvas.height = viewport.height; canvas.width = viewport.width;
+        page.render({ canvasContext: canvas.getContext('2d'), viewport });
+        document.getElementById('pdf-page-info').textContent = `Halaman ${num} / ${pdfDoc.numPages}`;
+      });
+    }
+    function gantiHalamanPDF(delta) {
+      if (!pdfDoc) return;
+      const next = pdfPageNum + delta;
+      if (next >= 1 && next <= pdfDoc.numPages) { pdfPageNum = next; renderPDFPage(pdfPageNum); }
+    }
+
+    window.addEventListener('DOMContentLoaded', () => {
+      startCamera();
+      initGPS();
+      if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(()=>{});
+    });
+  </script>
+</body>
+</html>
